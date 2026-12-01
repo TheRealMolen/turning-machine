@@ -169,7 +169,7 @@ public:
             if (!left)
                 return false;
             
-            mSegment = move(left);
+            mSegment = std::move(left);
             mCurrentByte = NumSegmentBytes - 1;
             return true;
         }
@@ -242,6 +242,21 @@ TEST_CASE("[tape segments] basic read/write")
     REQUIRE(it.Read() == false);
     it.Write(true);
     REQUIRE(it.Read() == true);
+}
+
+TEST_CASE("[tape segments] lifetime")
+{
+    TapeSegment::SegmentPtr seg = make_shared<TapeSegment>();
+    
+    // ensure that a segment gets created to the left of seg
+    {
+        auto it = TapeSegment::iterator(seg);
+        it.MoveLeft();
+    }
+    {
+        auto it = TapeSegment::const_iterator(seg);
+        REQUIRE(it.TryMoveLeft());
+    }
 }
 
 TEST_CASE("[tape segments] can be destructed")
