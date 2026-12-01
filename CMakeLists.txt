@@ -12,9 +12,9 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${TARGET_DIR})
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 
-file(GLOB DAY_SOURCES "src/day*.cpp")
+file(GLOB SOURCES "src/*.cpp")
 add_executable(${EXE_NAME}
-    "src/main.cpp"
+    ${SOURCES}
 )
 
 set_target_properties(${PROJECT_NAME} PROPERTIES
