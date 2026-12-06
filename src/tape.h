@@ -144,6 +144,8 @@ public:
         InfiniteTape* mTape = nullptr;
         TapeSegment* mSegment = nullptr;
         u32 mCurrentByte = 0;
+
+        friend const_iterator;
     };
 
     // -------------------------------------------------------------------
@@ -156,6 +158,13 @@ public:
             , mSegment(tape.mAllSegments.front().get())
         {
         }
+        const_iterator(const iterator& it)
+            : mTape(it.mTape)
+            , mSegment(it.mSegment)
+            , mCurrentByte(it.mCurrentByte)
+        {
+        }
+
 
         const TapeSegment* GetSegment() const { return mSegment; }
 
@@ -205,6 +214,16 @@ public:
             mSegment = mSegment->Right;
             mCurrentByte = 0;
             return true;
+        }
+
+    public:
+        bool operator==(const iterator& other) const
+        {
+            return (mSegment == other.mSegment) && (mCurrentByte == other.mCurrentByte) && (mTape == other.mTape);
+        }
+        bool operator!=(const iterator& other) const
+        {
+            return (mSegment != other.mSegment) || (mCurrentByte != other.mCurrentByte) || (mTape != other.mTape);
         }
 
     private:

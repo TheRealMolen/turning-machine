@@ -74,7 +74,7 @@ shared_ptr<MachineDef> MachineDef::ParseLongform(const string& s)
             break;
 
         default:
-            throw format("invalid state action '{}'", action);
+            throw format("invalid state action '{}' in line '{}'", action, line);
         }
 
         if (size(def.States) <= stateId)
@@ -128,6 +128,8 @@ public:
 
     bool HasStopped() const { return mHasStopped; }
 
+    string GetLeftTape() const;
+
 private:
     shared_ptr<const MachineDef> mDef;
 
@@ -170,11 +172,57 @@ void Machine::Step()
 }
 
 // -------------------------------------------------------------------
+
+void Machine::Run(u64 maxSteps)
+{
+    for (u64 i=0; i<maxSteps; ++i)
+    {
+        Step();
+
+        if (HasStopped())
+            return;
+    }
+}
+
 // -------------------------------------------------------------------
 
-TEST_CASE("[tm] trivial case stops")
+string Machine::GetLeftTape() const
 {
-    const string& s = R"(
+    // wind back to the leftmost part of the tape
+    InfiniteTape::const_iterator cit(mHead);
+    int tapeLen = 1;
+    for (;;)
+    {
+        ++tapeLen;
+        if (!cit.TryMoveLeft())
+            break;
+    }
+    // wind forward to the first 1
+    for (; cit != mHead; cit.TryMoveRight())
+    {
+        --tapeLen;
+        if (cit.Read())
+            break;
+    }
+
+    string tape;
+    tape.reserve(tapeLen);
+    for (;; cit.TryMoveRight())
+    {
+        tape += ('0' + cit.Read());
+        if (cit == mHead)
+            break;
+    }
+
+    return tape;
+}
+
+// -------------------------------------------------------------------
+// -------------------------------------------------------------------
+
+TEST_CASE("[tm] trivial machine")
+{
+    const string s = R"(
 0 0 > 0 0s
 0 1 > 0 0s
 )";
@@ -183,13 +231,22 @@ TEST_CASE("[tm] trivial case stops")
     Machine tm(def, "");
     REQUIRE(!tm.HasStopped());
 
-    tm.Step();
-    REQUIRE(tm.HasStopped());
+    SUBCASE("stops")
+    {
+        tm.Step();
+        REQUIRE(tm.HasStopped());
+    }
+
+    SUBCASE("output")
+    {
+        tm.Step();
+        REQUIRE(tm.GetLeftTape() == "0");
+    }
 }
 
-TEST_CASE("[tm] simple case stops")
+TEST_CASE("[tm] simple case")
 {
-    const string& s = R"(
+    const string s = R"(
 0 0 > 1 1r
 1 0 > 2 1r
 2 0 > 3 1r
@@ -210,9 +267,98 @@ TEST_CASE("[tm] simple case stops")
         if (tm.HasStopped())
             break;
     }
-    REQUIRE(tm.HasStopped());
-    REQUIRE(steps == 7);
+
+    SUBCASE("stops")
+    {
+        REQUIRE(tm.HasStopped());
+        REQUIRE(steps == 7);
+    }
+    SUBCASE("output")
+    {
+        REQUIRE(tm.GetLeftTape() == "10");
+    }
 }
+
+TEST_CASE("[tm] U+1")
+{
+    const string s = R"(
+0 0 > 0 0r
+0 1 > 1 1r
+1 0 > 0 1s
+1 1 > 1 1r
+)";
+    shared_ptr<MachineDef> def = MachineDef::ParseLongform(s);
+
+    SUBCASE("U+1 << 1")
+    {
+        const string input1 = "00001";
+        Machine tm(def, input1);
+        tm.Run();
+        REQUIRE(tm.HasStopped());
+        REQUIRE(tm.GetLeftTape() == "110");
+    }
+    SUBCASE("U+1 << 2")
+    {
+        const string input2 = "011";
+        Machine tm(def, input2);
+        tm.Run();
+        REQUIRE(tm.HasStopped());
+        REQUIRE(tm.GetLeftTape() == "1110");
+    }
+    SUBCASE("U+1 << 5")
+    {
+        const string input5 = "11111";
+        Machine tm(def, input5);
+        tm.Run();
+        REQUIRE(tm.HasStopped());
+        REQUIRE(tm.GetLeftTape() == "1111110");
+    }
+}
+
+TEST_CASE("[tm] U*2")
+{
+    const string s = R"(
+0 0 > 0 0r
+0 1 > 1 0r
+1 0 > 2 1l
+1 1 > 1 1r
+2 0 > 3 0r
+2 1 > 4 0r
+3 0 > 0 1s
+3 1 > 3 1r
+4 0 > 5 1l
+4 1 > 4 1r
+5 0 > 2 1l
+5 1 > 5 1l
+)";
+    shared_ptr<MachineDef> def = MachineDef::ParseLongform(s);
+
+    SUBCASE("U*2 << 1")
+    {
+        const string input1 = "01";
+        Machine tm(def, input1);
+        tm.Run();
+        REQUIRE(tm.HasStopped());
+        REQUIRE(tm.GetLeftTape() == "110");
+    }
+    SUBCASE("U*2 << 2")
+    {
+        const string input2 = "011";
+        Machine tm(def, input2);
+        tm.Run();
+        REQUIRE(tm.HasStopped());
+        REQUIRE(tm.GetLeftTape() == "11110");
+    }
+    SUBCASE("U*2 << 5")
+    {
+        const string input5 = "11111";
+        Machine tm(def, input5);
+        tm.Run();
+        REQUIRE(tm.HasStopped());
+        REQUIRE(tm.GetLeftTape() == "11111111110");
+    }
+}
+
 
 
 // -------------------------------------------------------------------
