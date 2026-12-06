@@ -10,13 +10,15 @@
 // -------------------------------------------------------------------
 
 using StateId = u32;
+constexpr StateId kInvalidState = ~0u;
 
 struct StateOp
 {
     bool NewVal = false;
     bool MoveRight = true;  // if false, we move left
     bool Stop = false;
-    StateId NewState = 0;
+    bool Valid = false;
+    StateId NewState = kInvalidState;
 };
 
 struct StateDef
@@ -27,8 +29,73 @@ struct StateDef
 struct MachineDef
 {
     vector<StateDef> States;
+
+    static shared_ptr<MachineDef> ParseLongform(const string& s);
 };
 
+// -------------------------------------------------------------------
+
+shared_ptr<MachineDef> MachineDef::ParseLongform(const string& s)
+{
+    shared_ptr<MachineDef> defPtr = make_shared<MachineDef>();
+    MachineDef& def = *defPtr;
+
+    stringlist lines = stringlist::fromstring(s);
+    for (const string& line : lines)
+    {
+        // stateid input > newstateid output action
+        // 33 0 > 34 1 l
+        istringstream in(line);
+
+        in >> ws;
+        if (in.eof())
+            continue;
+
+        StateId stateId = kInvalidState;
+        bool input = false;
+        StateId newState = kInvalidState;
+        bool newVal = false;
+        char action = 'x';
+
+        in >> stateId >> input >> ">" >> newState >> newVal >> ws >> action;
+
+        bool right = true;
+        bool stop = false;
+        switch (action)
+        {
+        case 'l': case 'L':
+            right = false;
+            break;
+        case 'r': case 'R':
+            right = true;
+            break;
+        case 's': case 'S':
+            stop = true;
+            break;
+
+        default:
+            throw format("invalid state action '{}'", action);
+        }
+
+        if (size(def.States) <= stateId)
+            def.States.resize(stateId + 1);
+
+        StateDef& state = def.States[stateId];
+        StateOp& op = state.Ops[input];
+        if (op.Valid)
+            throw format("multiply defined state/input for {}/{}", stateId, input);
+
+        op.MoveRight = right;
+        op.Stop = stop;
+        op.NewVal = newVal;
+        op.NewState = newState;
+        op.Valid = true;
+    }
+
+    return defPtr;
+}
+
+// -------------------------------------------------------------------
 // -------------------------------------------------------------------
 
 class Machine
@@ -75,14 +142,16 @@ private:
 
 void Machine::Step()
 {
-    const int currVal = mHead.Read() ? 1 : 0;
+    const int input = mHead.Read() ? 1 : 0;
 
     if (mCurrState >= size(mDef->States))
-        throw "ended up at nonexistent state";
+        throw format("ended up at nonexistent state {}", mCurrState);
 
     const StateDef& currState = mDef->States[mCurrState];
 
-    const StateOp& op = currState.Ops[currVal];
+    const StateOp& op = currState.Ops[input];
+    if (!op.Valid)
+        throw format("ended up at undefined case {}/{}", mCurrState, input);
 
     mHead.Write(op.NewVal);
     if (op.MoveRight)
@@ -90,7 +159,11 @@ void Machine::Step()
     else
         mHead.MoveLeft();
 
+    StateId oldState = mCurrState;
     mCurrState = op.NewState;
+
+    if (mCurrState >= size(mDef->States))
+        throw format("jumped to nonexistent state {} from {}/{}", mCurrState, oldState, input);
 
     if (op.Stop)
         mHasStopped = true;
@@ -101,15 +174,44 @@ void Machine::Step()
 
 TEST_CASE("[tm] trivial case stops")
 {
-    shared_ptr<MachineDef> def = make_shared<MachineDef>();
-    StateDef state0 = { { StateOp{false, true, true, 0}, StateOp{false, true, true, 0} } };
-    def->States.emplace_back(state0);
+    const string& s = R"(
+0 0 > 0 0s
+0 1 > 0 0s
+)";
+    shared_ptr<MachineDef> def = MachineDef::ParseLongform(s);
 
     Machine tm(def, "");
     REQUIRE(!tm.HasStopped());
 
     tm.Step();
     REQUIRE(tm.HasStopped());
+}
+
+TEST_CASE("[tm] simple case stops")
+{
+    const string& s = R"(
+0 0 > 1 1r
+1 0 > 2 1r
+2 0 > 3 1r
+3 0 > 2 0l
+2 1 > 1 0l
+1 1 > 0 0l
+0 1 > 0 1s
+)";
+    shared_ptr<MachineDef> def = MachineDef::ParseLongform(s);
+
+    Machine tm(def, "");
+    REQUIRE(!tm.HasStopped());
+
+    int steps = 1;
+    for (; steps<100; ++steps)
+    {
+        tm.Step();
+        if (tm.HasStopped())
+            break;
+    }
+    REQUIRE(tm.HasStopped());
+    REQUIRE(steps == 7);
 }
 
 
